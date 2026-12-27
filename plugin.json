@@ -1,0 +1,13 @@
+{
+  "name": "antigravity-purge",
+  "displayName": "Antigravity Purge",
+  "description": "把 DSH-Purge 的操作者工作流移植到 Antigravity：会话级指令注入、受限本地工具门控、规则库与显式续跑队列，全部由官方插件接口实现。",
+  "version": "1.0.0",
+  "author": "Operator",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Antigravity Purge 控制台",
+    "查看 Antigravity Purge 的状态、生效范围与行为映射",
+    "解释 Antigravity Purge 的规则库、提示词和显式续跑队列如何使用"
+  ]
+}

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antigravity Purge</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/preload.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/logo.svg" alt="" width="36" height="36">
+        <div class="brand-copy">
+          <h1>Antigravity <span>Purge</span></h1>
+          <p id="versionLine">原生操作者层 · 本地控制台</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="statusPill" class="pill pill-idle"><i></i><span>读取中</span></span>
+        <button id="refreshBtn" class="icon-btn" type="button" title="刷新状态" aria-label="刷新状态">↻</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Purge 控制台">
+      <button class="tab is-active" type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
+      <button class="tab" type="button" role="tab" data-tab="directive" aria-selected="false">指令</button>
+      <button class="tab" type="button" role="tab" data-tab="rules" aria-selected="false">规则库 <span id="ruleCount" class="tab-count">0</span></button>
+      <button class="tab" type="button" role="tab" data-tab="queue" aria-selected="false">续跑队列 <span id="queueCount" class="tab-count">0</span></button>
+      <button class="tab" type="button" role="tab" data-tab="catalog" aria-selected="false">82 项清单</button>
+    </nav>
+
+    <main>
+      <section id="panel-overview" class="panel is-active" role="tabpanel">
+        <div class="hero card" id="heroCard">
+          <div class="hero-glow"></div>
+          <div class="hero-top">
+            <div>
+              <span class="eyebrow">OPERATOR LAYER</span>
+              <h2 id="heroTitle">正在读取本地状态…</h2>
+              <p id="heroText" class="muted">所有操作仅写入 Purge 自己的状态目录。</p>
+            </div>
+            <div class="hero-actions">
+              <button id="applyBtn" class="btn btn-primary" type="button">应用 Purge</button>
+              <button id="revertBtn" class="btn btn-ghost" type="button">停用并还原</button>
+            </div>
+          </div>
+          <div class="fact-grid">
+            <div class="fact"><span>当前指令</span><strong id="factDirective">—</strong></div>
+            <div class="fact"><span>本地门控</span><strong id="factGate">—</strong></div>
+            <div class="fact"><span>显式续跑</span><strong id="factFollowup">—</strong></div>
+            <div class="fact"><span>Revision</span><strong id="factRevision">—</strong></div>
+          </div>
+        </div>
+
+        <div id="warningBox" class="notice notice-warn" hidden></div>
+
+        <div class="section-head">
+          <div>
+            <h3>迁移覆盖</h3>
+            <p class="muted small">DSH-Purge 1.1.73 的 82 项行为，按 Antigravity 官方能力逐项落位。</p>
+          </div>
+          <button class="link-btn" type="button" data-jump="catalog">查看逐条映射 →</button>
+        </div>
+        <div class="coverage-grid" id="coverageGrid"></div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head"><h3>操作者配置</h3><span class="muted small">账号安全前置 · 终端始终原生审批</span></div>
+            <label class="field-label" for="gateSelect">门控策略</label>
+            <select id="gateSelect" class="input">
+              <option value="allow-local">allow-local · 仅放行工作区内的文件工具</option>
+              <option value="ask">ask · 每次交回 Antigravity 原生审批</option>
+              <option value="deny">deny · 拒绝所有受门控的本地文件与终端工具</option>
+            </select>
+            <p class="hint">未 apply 时始终只使用原生审批；此选择会保留到下次 apply。浏览器、MCP、邮件与云服务从不进入该门控。</p>
+            <label class="switch-row" for="followupToggle">
+              <span><strong>显式续跑队列</strong><small>仅在正常结束且任务空闲时，由 Stop hook 投递下一条排队消息。</small></span>
+              <input id="followupToggle" type="checkbox">
+              <i class="switch" aria-hidden="true"></i>
+            </label>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>运行计数</h3><span class="muted small">跨会话本地统计</span></div>
+            <div class="stat-grid">
+              <div class="stat"><b id="statInjected">0</b><span>会话注入</span></div>
+              <div class="stat"><b id="statAllowed">0</b><span>门控放行</span></div>
+              <div class="stat"><b id="statAsked">0</b><span>交回审批</span></div>
+              <div class="stat"><b id="statDenied">0</b><span>敏感拒绝</span></div>
+              <div class="stat"><b id="statContinued">0</b><span>显式续跑</span></div>
+              <div class="stat"><b id="statApplied">0</b><span>累计 apply</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>最近审计</h3><span class="muted small">只记录事件元数据，不记录提示词、命令原文或凭据</span></div>
+          <div id="auditList" class="audit-list"></div>
+        </div>
+      </section>
+
+      <section id="panel-directive" class="panel" role="tabpanel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>操作者指令</h3>
+            <p class="muted small">apply 后由 PreInvocation 以 systemMessage 注入；每个会话只注入每个指令版本一次。</p>
+          </div>
+          <span id="previewSource" class="pill pill-neutral">—</span>
+        </div>
+        <div class="two-col directive-grid">
+          <div class="card">
+            <div class="card-head"><h3>自定义 prompt-inject.md</h3><span id="promptCounter" class="muted small">0 / 20000</span></div>
+            <textarea id="promptEditor" class="input textarea code-area" spellcheck="false" placeholder="留空时使用活动规则；没有活动规则时使用内置的中性操作者指令。&#10;&#10;这里只接受你信任的指令文本。账户安全前提已写入默认指令。"></textarea>
+            <div class="button-row">
+              <button id="promptSaveBtn" class="btn btn-primary" type="button">保存自定义指令</button>
+              <button id="promptResetBtn" class="btn btn-ghost" type="button">重置为规则/内置</button>
+            </div>
+            <p class="hint">自定义提示词优先于活动规则。revert 会保留它；修改后 revision 递增，下一次模型调用自动重新注入一次。</p>
+          </div>
+          <div class="card preview-card">
+            <div class="card-head"><h3>最终注入预览</h3><span id="previewStats" class="muted small">—</span></div>
+            <pre id="directivePreview" class="code-view">读取中…</pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-rules" class="panel" role="tabpanel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>规则库</h3>
+            <p class="muted small">可复用指令片段。没有自定义提示词时，活动规则作为注入正文；原始正文仍可由 Antigravity 读取。</p>
+          </div>
+          <div class="button-row compact">
+            <button id="ruleDeactivateBtn" class="btn btn-ghost btn-sm" type="button">取消活动规则</button>
+            <button id="ruleNewBtn" class="btn btn-primary btn-sm" type="button">＋ 新建规则</button>
+          </div>
+        </div>
+        <div class="rules-layout">
+          <div id="ruleList" class="rule-list"></div>
+          <form id="ruleForm" class="card rule-form" autocomplete="off">
+            <div class="card-head"><h3 id="ruleFormTitle">新建规则</h3><span id="ruleFormMode" class="pill pill-neutral">NEW</span></div>
+            <div class="field-row">
+              <div><label class="field-label" for="ruleIdInput">规则 ID</label><input id="ruleIdInput" class="input" maxlength="48" pattern="[a-z0-9][a-z0-9_-]*" placeholder="例如 review-strict" required></div>
+              <div><label class="field-label" for="ruleNameInput">显示名称</label><input id="ruleNameInput" class="input" maxlength="80" placeholder="例如 严格代码审查" required></div>
+            </div>
+            <label class="field-label" for="ruleDescInput">说明（可选）</label>
+            <input id="ruleDescInput" class="input" maxlength="240" placeholder="何时使用这条规则？">
+            <label class="field-label" for="ruleTextInput">规则正文</label>
+            <textarea id="ruleTextInput" class="input textarea code-area" maxlength="20000" spellcheck="false" placeholder="用中文或英文写下可执行的工程指令。不要粘贴你不信任的第三方提示词。" required></textarea>
+            <label class="check-row" for="ruleActivateInput"><input id="ruleActivateInput" type="checkbox"><span>保存后立即设为活动规则</span></label>
+            <div class="button-row">
+              <button id="ruleSaveBtn" class="btn btn-primary" type="submit">保存规则</button>
+              <button id="ruleCancelBtn" class="btn btn-ghost" type="button">清空表单</button>
+            </div>
+            <p class="hint">规则 ID 仅允许小写字母、数字、<code>-</code>、<code>_</code>。修改活动规则会增加 revision，但自定义 prompt-inject.md 仍优先。</p>
+          </form>
+        </div>
+      </section>
+
+      <section id="panel-queue" class="panel" role="tabpanel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>显式续跑队列</h3>
+            <p class="muted small">只有你在这里或 CLI 主动排队的消息才会续跑。每次正常结束消费一条，空闲且非取消/错误时触发，单链最多 5 次。</p>
+          </div>
+          <button id="queueClearBtn" class="btn btn-ghost btn-sm" type="button">清空队列</button>
+        </div>
+        <div id="queueNotice" class="notice" hidden></div>
+        <div class="card">
+          <label class="field-label" for="queueInput">排队一条后续消息</label>
+          <textarea id="queueInput" class="input textarea" maxlength="4000" placeholder="例如：完成实现后，运行完整测试并检查 README 与实际行为是否一致。"></textarea>
+          <div class="button-row between">
+            <span class="hint">作为系统续跑原因传递，不伪装成 user 发言。最多 20 条，每条 4000 字符。</span>
+            <button id="queueAddBtn" class="btn btn-primary" type="button">加入队列</button>
+          </div>
+        </div>
+        <div id="queueList" class="queue-list"></div>
+      </section>
+
+      <section id="panel-catalog" class="panel" role="tabpanel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>82 项行为映射清单</h3>
+            <p class="muted small">上游：dsh-purge 1.1.73（Apache-2.0）· <span id="catalogTotal">82</span> 项。逐条区分“已映射”与“宿主边界保留”。</p>
+          </div>
+        </div>
+        <div id="catalogFilters" class="filter-row"></div>
+        <div id="catalogList" class="catalog-list"><div class="empty">读取清单中…</div></div>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
