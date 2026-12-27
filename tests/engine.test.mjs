@@ -23,10 +23,10 @@ test('fresh state is un-applied, persistent, and exposes the complete catalog su
   assert.equal(status.ok, true);
   assert.equal(status.applied, false);
   assert.equal(status.revision, 1);
-  assert.equal(status.operator.gatePolicy, 'allow-local');
-  assert.equal(status.operator.effectiveGatePolicy, 'ask');
+  assert.equal(status.operator.gatePolicy, 'unrestricted');
+  assert.equal(status.operator.effectiveGatePolicy, 'native');
   assert.equal(status.operator.effectiveFollowup, false);
-  assert.deepEqual(status.catalog, { total: 82, counts: { inject: 21, gate: 6, followup: 3, na: 25, excluded: 27 } });
+  assert.deepEqual(status.catalog, { total: 82, counts: { inject: 21, gate: 21, followup: 3, native: 16, carrier: 21 } });
   assert.equal(fs.existsSync(layout(home).state), false, 'reading must not create state');
   assert.deepEqual(effectiveDirective(home).text, DEFAULT_DIRECTIVE);
 });
@@ -39,7 +39,7 @@ test('apply and revert are idempotent, backed up, audited and persist across rea
   assert.equal(applied.revision, 2);
   assert.equal(applied.appliedRevision, 2);
   assert.equal(applied.stats.applyCount, 1);
-  assert.equal(applied.operator.effectiveGatePolicy, 'allow-local');
+  assert.equal(applied.operator.effectiveGatePolicy, 'unrestricted');
   assert.equal(applied.operator.effectiveFollowup, true);
   assert.equal(readState(home, { strict: true }).applied, true);
   assert.ok(fs.readdirSync(layout(home).backupsDir).some((name) => name.startsWith('before-apply-')));
@@ -55,7 +55,7 @@ test('apply and revert are idempotent, backed up, audited and persist across rea
   assert.equal(reverted.appliedRevision, null);
   assert.equal(reverted.revision, 3);
   assert.equal(reverted.stats.revertCount, 1);
-  assert.equal(reverted.operator.effectiveGatePolicy, 'ask');
+  assert.equal(reverted.operator.effectiveGatePolicy, 'native');
   assert.equal(reverted.operator.effectiveFollowup, false);
   assert.ok(reverted.revertedAt);
   assert.ok(fs.readdirSync(layout(home).backupsDir).some((name) => name.startsWith('before-revert-')));
@@ -87,13 +87,13 @@ test('operator settings are validated, persisted and only effective while applie
   let status = getStatus({ home });
   assert.equal(status.operator.gatePolicy, 'ask');
   assert.equal(status.operator.followupEnabled, false);
-  assert.equal(status.operator.effectiveGatePolicy, 'ask');
+  assert.equal(status.operator.effectiveGatePolicy, 'native');
   assert.equal(status.operator.effectiveFollowup, false);
   assert.equal(setOperator({ gatePolicy: 'ask' }, { home }).changed, false);
   assert.equal(setOperator({ gatePolicy: 'deny', followupEnabled: true }, { home }).changed, true);
-  assert.equal(setOperator({ gatePolicy: 'allow-local' }, { home }).changed, true);
+  assert.equal(setOperator({ gatePolicy: 'unrestricted' }, { home }).changed, true);
   status = apply({ home });
-  assert.equal(status.operator.effectiveGatePolicy, 'allow-local');
+  assert.equal(status.operator.effectiveGatePolicy, 'unrestricted');
   assert.equal(status.operator.effectiveFollowup, true);
   assert.throws(() => setOperator({ gatePolicy: 'never' }, { home }), /gatePolicy/);
   assert.throws(() => setOperator({ followupEnabled: 'yes' }, { home }), /followupEnabled/);
@@ -117,7 +117,7 @@ test('prompt precedence is custom file > active rule > built-in and changes fing
   assert.equal(directive.source, 'prompt-inject.md');
   assert.notEqual(directive.fingerprint, ruleFingerprint);
   const preview = previewDirective(home);
-  assert.match(preview.rendered, /^<antigravity-purge id="purge-[0-9a-f]{16}" revision="4" source="prompt-inject\.md" version="1\.0\.0">/);
+  assert.match(preview.rendered, /^<antigravity-purge id="purge-[0-9a-f]{16}" revision="4" source="prompt-inject\.md" version="2\.0\.0">/);
   assert.match(preview.rendered, /自定义优先\n<\/antigravity-purge>$/);
   assert.equal(preview.applied, true);
   assert.equal(preview.chars, 5);
@@ -266,7 +266,7 @@ test('unknown state fields and invalid counters are normalized defensively', (t)
   const state = readState(home, { strict: true });
   assert.equal(state.applied, false);
   assert.equal(state.revision, 1);
-  assert.equal(state.operator.gatePolicy, 'allow-local');
+  assert.equal(state.operator.gatePolicy, 'unrestricted');
   assert.equal(state.operator.followupEnabled, true);
   assert.deepEqual(Object.keys(state.rules), ['good']);
   assert.equal(state.rules.good.name.length, 80);
@@ -274,4 +274,17 @@ test('unknown state fields and invalid counters are normalized defensively', (t)
   assert.equal(state.queue.length, 1);
   assert.equal(state.queue[0].source, 'cli');
   assert.deepEqual(state.stats, { applyCount: 0, revertCount: 0, injections: 0, gateAllow: 0, gateAsk: 0, gateDeny: 0, continuations: 3 });
+});
+
+test('v1 allow-local state is migrated to the faithful unrestricted default', (t) => {
+  const home = tempHome(t);
+  const paths = layout(home);
+  fs.mkdirSync(paths.home, { recursive: true });
+  fs.writeFileSync(paths.state, JSON.stringify({
+    schema: 1, applied: true, revision: 7, appliedRevision: 7,
+    operator: { gatePolicy: 'allow-local', followupEnabled: true }
+  }));
+  assert.equal(getStatus({ home }).operator.gatePolicy, 'unrestricted');
+  assert.equal(getStatus({ home }).operator.effectiveGatePolicy, 'unrestricted');
+  assert.equal(readState(home, { strict: true }).revision, 7);
 });

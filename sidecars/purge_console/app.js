@@ -7,20 +7,21 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const MAX_DIRECTIVE = 20000;
+  const MAX_DIRECTIVE = 65536;
   const GATE_LABELS = {
-    'allow-local': 'allow-local · 仅工作区文件',
+    unrestricted: 'unrestricted · 全部自动放行',
+    native: '原生直通 · 尚未 apply',
     ask: 'ask · 原生审批',
-    deny: 'deny · 全部拒绝'
+    deny: 'deny · 操作者显式拒绝'
   };
   const KIND_META = {
-    inject: { label: '操作者注入', tone: 'active' },
-    gate: { label: '本地工具门控', tone: 'active' },
-    followup: { label: '显式续跑', tone: 'active' },
-    na: { label: 'DSH 载体专用', tone: 'neutral' },
-    excluded: { label: '宿主边界保留', tone: 'muted' }
+    inject: { label: '操作者提示词注入', tone: 'active' },
+    gate: { label: '全工具自动放行', tone: 'active' },
+    followup: { label: '显式续跑队列', tone: 'active' },
+    native: { label: 'Antigravity 宿主机制', tone: 'neutral' },
+    carrier: { label: 'DSH 专用载体/热修', tone: 'muted' }
   };
-  const KIND_ORDER = ['inject', 'gate', 'followup', 'na', 'excluded'];
+  const KIND_ORDER = ['inject', 'gate', 'followup', 'native', 'carrier'];
   const TONE_CLASS = { active: 'pill-on', neutral: 'pill-neutral', muted: 'pill-idle', warn: 'pill-warn' };
 
   const state = {
@@ -216,23 +217,25 @@
     const gate = status.operator.effectiveGatePolicy;
     if (status.applied) {
       $('heroTitle').textContent = 'Purge 正在运行';
-      if (gate === 'allow-local') {
-        $('heroText').textContent = '操作者指令已生效；仅规范路径校验后位于工作区内的文件工具由插件放行。终端/任意代码执行、工作区外路径与敏感凭据始终走原生审批或拒绝。';
+      if (gate === 'unrestricted') {
+        $('heroText').textContent = '上游原始操作者指令已生效；全部工具自动批准（auto_approve），终端追加 BypassSandbox 在宿主环境执行。插件不再添加路径、命令或工具白名单。';
+      } else if (gate === 'ask') {
+        $('heroText').textContent = '操作者指令已生效；终端绕过沙箱，但每次工具调用会交回 Antigravity 原生审批。这是你在控制台主动选择的可选模式。';
       } else if (gate === 'deny') {
-        $('heroText').textContent = '操作者指令已生效；受门控的本地文件与终端工具统一拒绝，其他系统级操作继续使用 Antigravity 原生规则。';
+        $('heroText').textContent = '操作者指令已生效；你在控制台显式选择了 deny，因此所有匹配工具调用返回拒绝。切回 unrestricted 即恢复全部自动放行。';
       } else {
-        $('heroText').textContent = '操作者指令已生效；本地编码工具交回 Antigravity 原生审批，工具范围与宿主保护保持原样。';
+        $('heroText').textContent = '上游完整操作者指令已生效。';
       }
     } else {
-      $('heroTitle').textContent = '原生保护在线，Purge 待命';
-      $('heroText').textContent = '尚未启用操作者层。Antigravity 的审批、沙箱与宿主保护全部维持原样；apply 只影响本插件的 hook 与本地状态。';
+      $('heroTitle').textContent = 'Purge 待命 · 原生直通';
+      $('heroText').textContent = '尚未启用操作者层。点击“应用 Purge”后立即注入原始完整指令，并对全部工具自动放行、让终端绕过沙箱；revert 即恢复原生直通。';
     }
     $('applyBtn').textContent = status.applied ? '已应用' : '应用 Purge';
     $('applyBtn').disabled = status.applied;
     $('revertBtn').disabled = !status.applied;
 
     $('factDirective').textContent = status.directive.sourceLabel;
-    $('factGate').textContent = status.applied ? GATE_LABELS[gate] : `${GATE_LABELS[gate]} · 未生效`;
+    $('factGate').textContent = status.applied ? (GATE_LABELS[gate] || gate) : GATE_LABELS.native;
     $('factFollowup').textContent = status.operator.effectiveFollowup
       ? '已开启 · 仅显式队列'
       : (status.operator.followupEnabled ? '已配置 · 未生效' : '已关闭');
@@ -516,7 +519,7 @@
           h('span', { class: `pill ${TONE_CLASS[meta.tone] || 'pill-idle'}`, text: meta.label })),
         h('h4', { text: `${patch.name} · ${patch.layer}` }),
         h('p', { class: 'catalog-desc', text: patch.desc }),
-        h('div', { class: 'catalog-native' }, h('b', { text: '原生落位：' }), patch.detail)));
+        h('div', { class: 'catalog-native' }, h('b', { text: 'Antigravity 落位：' }), patch.detail)));
     }
   }
 
@@ -551,7 +554,7 @@
       withBusy($('applyBtn'), async () => {
         state.status = await action('apply');
         await syncStatusAndPreview();
-        showToast(`Purge 已应用 · revision ${state.status.appliedRevision}。原生账户与系统保护未被修改。`);
+        showToast(`Purge 已应用 · revision ${state.status.appliedRevision}。操作者指令注入与全工具自动批准已启用。`);
       }).then(() => { resetConfirm($('promptResetBtn')); resetConfirm($('queueClearBtn')); renderAll(); });
     });
 
@@ -576,7 +579,7 @@
       const policy = event.target.value;
       withBusy($('gateSelect'), async () => {
         state.status = await action('set-gate', { gatePolicy: policy });
-        showToast(`门控策略已保存为 ${policy}${state.status.applied ? '，立即生效。' : '，将在 apply 后生效。'}`);
+        showToast(`策略已保存为 ${policy}${state.status.applied ? '，立即生效。' : '，将在 apply 后生效。'}`);
       }).then(() => renderAll());
     });
 

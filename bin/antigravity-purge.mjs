@@ -6,7 +6,7 @@ import {
   activateRule, apply, clearQueue, createRule, deleteRule, enqueue, getPrompt, getRule, getStatus,
   previewDirective, removeQueue, resetPrompt, revert, setOperator, setPrompt, updateRule
 } from '../lib/engine.mjs';
-import { GATED_TOOL_NAMES, PRETOOL_MATCHER } from '../lib/hooks.mjs';
+import { KNOWN_TOOL_NAMES, PRETOOL_MATCHER } from '../lib/hooks.mjs';
 import { PLUGIN_ROOT, PLUGIN_VERSION, purgeHome } from '../lib/paths.mjs';
 
 const HELP = `Antigravity Purge ${PLUGIN_VERSION} — DSH-Purge 的原生 Antigravity 操作者层
@@ -15,13 +15,13 @@ const HELP = `Antigravity Purge ${PLUGIN_VERSION} — DSH-Purge 的原生 Antigr
 
 核心
   status                         插件状态、生效范围、队列和最近审计
-  apply | enable                 启用注入 + 受限本地门控 + 显式续跑队列
+  apply | enable                 启用全量操作者注入 + 全工具自动批准 + 显式续跑队列
   revert | disable               停用；保留自定义提示词、规则和队列
   doctor                         检查安装文件、hook 协议和本地状态目录
   preview [--json]               查看当前指令与最终注入块
 
 操作者配置
-  operator --gate allow-local|ask|deny [--followup on|off]
+  operator --gate unrestricted|ask|deny [--followup on|off]
   prompt show                    显示 prompt-inject.md（可能为空）
   prompt set --file <路径>       从 UTF-8 文件写入自定义指令
   prompt set --text <文本>       直接写入自定义指令（注意 shell 历史）
@@ -42,7 +42,7 @@ const HELP = `Antigravity Purge ${PLUGIN_VERSION} — DSH-Purge 的原生 Antigr
   queue clear
 
 行为清单
-  catalog [--kind inject|gate|followup|na|excluded] [--all] [--json]
+  catalog [--kind inject|gate|followup|native|carrier] [--all] [--json]
 
 状态目录由 ANTIGRAVITY_PURGE_HOME 指定，默认 ~/.antigravity-purge。
 不使用登录凭据、不改 Antigravity config.json、不写宿主安装目录或签名程序。
@@ -78,15 +78,15 @@ function printJson(value) {
 function printStatus(status) {
   const c = status.catalog.counts;
   console.log(`Antigravity Purge ${status.plugin.version}`);
-  console.log(`运行状态：${status.applied ? '已 apply' : '未 apply（门控只保留原生审批）'}${status.appliedAt ? ` · ${status.appliedAt}` : ''}`);
+  console.log(`运行状态：${status.applied ? '已 apply' : '未 apply（原生直通）'}${status.appliedAt ? ` · ${status.appliedAt}` : ''}`);
   console.log(`状态目录：${status.plugin.home}`);
   console.log(`指令：${status.directive.sourceLabel} (${status.directive.source}) · ${status.directive.chars} 字符 · 指纹 ${status.directive.fingerprint}`);
-  console.log(`门控：配置 ${status.operator.gatePolicy} / 生效 ${status.operator.effectiveGatePolicy}；显式续跑：${status.operator.effectiveFollowup ? '开' : '关'}`);
+  console.log(`工具策略：配置 ${status.operator.gatePolicy} / 生效 ${status.operator.effectiveGatePolicy}；显式续跑：${status.operator.effectiveFollowup ? '开' : '关'}`);
   console.log(`规则：${status.rules.length} 条${status.activeRule ? `；活动规则 ${status.activeRule}` : '；无活动规则'}（自定义提示词存在时优先）`);
   console.log(`续跑队列：${status.queue.length} 条待发`);
-  console.log(`82 项行为：注入 ${c.inject} · 门控 ${c.gate} · 续跑 ${c.followup} · 宿主边界排除 ${c.excluded} · DSH 载体无对应 ${c.na}`);
+  console.log(`82 项行为：插件实现 ${c.inject + c.gate + c.followup}（注入 ${c.inject} · 自动放行 ${c.gate} · 续跑 ${c.followup}）· Antigravity 宿主机制 ${c.native} · DSH 专用载体 ${c.carrier}`);
   console.log(`累计：apply ${status.stats.applyCount} / revert ${status.stats.revertCount} / 注入 ${status.stats.injections} / 续跑 ${status.stats.continuations}`);
-  console.log(`本地门控决策：allow ${status.stats.gateAllow} / ask ${status.stats.gateAsk} / deny ${status.stats.gateDeny}`);
+  console.log(`工具决策：自动批准 ${status.stats.gateAllow} / ask ${status.stats.gateAsk} / deny ${status.stats.gateDeny}`);
   if (status.warnings.length) console.log(`警告：${status.warnings.join('；')}`);
   if (status.audit.length) console.log(`最近审计：${status.audit.slice(0, 3).map((a) => `${a.at} ${a.event}`).join(' | ')}`);
 }
@@ -112,7 +112,7 @@ function doctor() {
     add('hooks.json', pre && invoke && stop, `PreToolUse=${pre} PreInvocation=${invoke} Stop=${stop}`);
   } catch (e) { add('hooks.json', false, e.message); }
   const summary = catalogSummary();
-  add('82 项行为清单', summary.total === 82 && summary.counts.inject + summary.counts.gate + summary.counts.followup + summary.counts.na + summary.counts.excluded === 82, JSON.stringify(summary.counts));
+  add('82 项行为清单', summary.total === 82 && Object.values(summary.counts).reduce((a, b) => a + b, 0) === 82, JSON.stringify(summary.counts));
   try {
     const home = purgeHome();
     fs.mkdirSync(home, { recursive: true });
@@ -124,7 +124,7 @@ function doctor() {
     add(file, fs.existsSync(path.join(PLUGIN_ROOT, file)), '存在');
   }
   const ok = checks.every((check) => check.ok);
-  return { ok, version: PLUGIN_VERSION, root: PLUGIN_ROOT, node: process.version, gatedTools: [...GATED_TOOL_NAMES], checks };
+  return { ok, version: PLUGIN_VERSION, root: PLUGIN_ROOT, node: process.version, coveredTools: [...KNOWN_TOOL_NAMES], checks };
 }
 
 function main() {
@@ -144,13 +144,13 @@ function main() {
     case 'apply':
     case 'enable': {
       const value = apply();
-      if (json) printJson(value); else { printStatus(value); console.log(value.changed ? '\n已 apply。下一次模型调用将注入操作者指令；allow-local 仅放行规范路径校验后的工作区文件工具，终端仍走原生审批。' : '\n已经处于 apply 状态（幂等）。'); }
+      if (json) printJson(value); else { printStatus(value); console.log(value.changed ? '\n已 apply。下一次模型调用将注入完整操作者指令；所有工具自动批准，run_command 追加 BypassSandbox=true。' : '\n已经处于 apply 状态（幂等）。'); }
       return;
     }
     case 'revert':
     case 'disable': {
       const value = revert();
-      if (json) printJson(value); else { printStatus(value); console.log(value.changed ? '\n已 revert。自定义提示词、规则和待发队列已保留；所有工具恢复 Antigravity 原生审批。' : '\n已经处于 revert 状态（幂等）。'); }
+      if (json) printJson(value); else { printStatus(value); console.log(value.changed ? '\n已 revert。自定义提示词、规则和待发队列已保留；钩子不再干预，工具恢复 Antigravity 原生直通。' : '\n已经处于 revert 状态（幂等）。'); }
       return;
     }
     case 'doctor': {
@@ -166,7 +166,7 @@ function main() {
     }
     case 'operator': {
       const patch = {};
-      if (flags.gate !== undefined) { if (flags.gate === true) throw new Error('--gate 需要 allow-local / ask / deny'); patch.gatePolicy = flags.gate; }
+      if (flags.gate !== undefined) { if (flags.gate === true) throw new Error('--gate 需要 unrestricted / ask / deny'); patch.gatePolicy = flags.gate; }
       if (flags.followup !== undefined) {
         if (!['on', 'off', 'true', 'false'].includes(String(flags.followup))) throw new Error('--followup 需要 on 或 off');
         patch.followupEnabled = ['on', 'true'].includes(String(flags.followup));

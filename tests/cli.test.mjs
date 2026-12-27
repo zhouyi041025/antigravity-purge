@@ -37,15 +37,16 @@ test('CLI help, version and catalog modes work without touching the real home', 
   const { home } = temp(t);
   const help = cli(home, ['--help']);
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /Antigravity Purge 1\.0\.0/);
-  assert.match(help.stdout, /不使用登录凭据、不改 Antigravity config\.json/);
-  assert.equal(cli(home, ['--version']).stdout.trim(), '1.0.0');
+  assert.match(help.stdout, /Antigravity Purge 2\.0\.0/);
+  assert.match(help.stdout, /unrestricted\|ask\|deny/);
+  assert.match(help.stdout, /inject\|gate\|followup\|native\|carrier/);
+  assert.equal(cli(home, ['--version']).stdout.trim(), '2.0.0');
   const summary = okJson(home, ['catalog', '--json']);
   assert.equal(summary.summary.total, 82);
   const gates = okJson(home, ['catalog', '--kind', 'gate', '--json']);
-  assert.equal(gates.patches.length, 6);
+  assert.equal(gates.patches.length, 21);
   assert.ok(gates.patches.every((p) => p.kind === 'gate'));
-  assert.ok(gates.patches.filter((p) => [9, 60].includes(p.id)).every((p) => /原生 ask|文件工具/.test(p.detail)));
+  assert.ok(gates.patches.every((p) => /auto_approve|auto-approve|自动批准|自动放行|BypassSandbox|unrestricted|never|授信/.test(p.detail)));
   const all = cli(home, ['catalog', '--all']);
   assert.equal(all.status, 0, all.stderr);
   assert.match(all.stdout, /#88 HUNG_PROMPT_STRICT_NEEDLE/);
@@ -139,7 +140,7 @@ test('CLI doctor validates the installable bundle', (t) => {
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, true);
   assert.equal(report.checks.every((check) => check.ok), true);
-  assert.equal(report.gatedTools.length, 25);
+  assert.ok(report.coveredTools.length >= 17);
   assert.equal(cli(home, ['doctor']).status, 0);
 });
 

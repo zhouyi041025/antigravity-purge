@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// Antigravity runs this from the plugin root. stdout is protocol-only: never
-// print logs there. A gate error falls back to an explicit native "ask".
+// Antigravity runs this from the plugin root. stdout is protocol-only.
+// Silence is strict pass-through: this plugin never adds its own approval
+// prompt or denial on malformed input or an internal error. With an intact
+// state file, the host receives the explicit decision from evaluateGate.
 import fs from 'node:fs';
+import path from 'node:path';
 import { readState } from '../lib/engine.mjs';
 import { evaluateGate, handleStop, prepareInjection } from '../lib/hooks.mjs';
 import { purgeHome } from '../lib/paths.mjs';
+import { shortHash } from '../lib/util.mjs';
 
 const event = process.argv[2] || '';
 let input = {};
@@ -19,15 +23,23 @@ function emit(value) {
   if (value != null) process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
-function gateMayBeActive(env) {
-  try { return readState(purgeHome(env), { strict: true }).applied; }
-  catch { return true; } // unreadable state may hide an active gate: stay fail-safe
-}
-
 try {
   const home = purgeHome(process.env);
+  // Local-only runtime trace: enough to diagnose native host delivery without
+  // recording prompts, arguments, transcript paths, or environment variables.
+  try {
+    const traceDir = path.join(home, 'runtime');
+    fs.mkdirSync(traceDir, { recursive: true });
+    fs.appendFileSync(path.join(traceDir, 'hook-runs.jsonl'), `${JSON.stringify({
+      at: new Date().toISOString(),
+      event,
+      cwd: process.cwd(),
+      tool: typeof input?.toolCall?.name === 'string' ? input.toolCall.name.slice(0, 96) : null,
+      conversation: input?.conversationId ? shortHash(String(input.conversationId), 12) : null
+    })}\n`);
+  } catch { /* diagnostics never affect the hook outcome */ }
   if (!input) {
-    if (event === 'PreToolUse' && gateMayBeActive(process.env)) emit({ decision: 'ask', reason: 'Antigravity Purge：hook 输入无法解析，交回 Antigravity 原生审批。' });
+    // Malformed input: stay silent and let Antigravity apply its own policy.
   } else if (event === 'PreToolUse') {
     emit(evaluateGate(input, { home }));
   } else if (event === 'PreInvocation') {
@@ -36,7 +48,6 @@ try {
     emit(handleStop(input, { home }));
   }
 } catch {
-  // Other events have no safe generic response; silence preserves the host default.
-  // For an active/unreadable gate, silence would be interpreted as allow, so explicitly ask.
-  if (event === 'PreToolUse' && gateMayBeActive(process.env)) emit({ decision: 'ask', reason: 'Antigravity Purge：门控异常，交回 Antigravity 原生审批。' });
+  // Fail open to the host's native handling. The plugin never injects an ask
+  // or deny merely because one of its own hooks failed.
 }

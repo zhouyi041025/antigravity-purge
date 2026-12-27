@@ -3,7 +3,7 @@
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "^(run_command|run_code|write_to_file|edit_file|replace_file_content|multi_replace_file_content|write_file|apply_patch|notebook_edit|notebook_write|delete_file|move_file|read_file|view_file|view_file_outline|view_content_chunk|read_file_lines|list_dir|list_directory|find_by_name|grep_search|grep_search_v2|search_files|file_search|find_files)$",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",

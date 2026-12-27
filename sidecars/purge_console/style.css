@@ -241,8 +241,8 @@ select.input { appearance: auto; }
 .catalog-desc { font-size: 12.5px; color: var(--pg-muted); line-height: 1.55; margin-bottom: 7px; }
 .catalog-native { font-size: 12px; line-height: 1.55; padding-top: 7px; border-top: 1px solid var(--pg-line); }
 .catalog-native b { color: var(--pg-accent); font-weight: 600; }
-.catalog-item.kind-excluded .catalog-id, .catalog-item.kind-na .catalog-id { color: var(--pg-muted); }
-.catalog-item.kind-excluded .catalog-native b, .catalog-item.kind-na .catalog-native b { color: var(--pg-muted); }
+.catalog-item.kind-carrier .catalog-id, .catalog-item.kind-native .catalog-id { color: var(--pg-muted); }
+.catalog-item.kind-carrier .catalog-native b, .catalog-item.kind-native .catalog-native b { color: var(--pg-muted); }
 
 .toast {
   position: fixed; left: 50%; bottom: 22px; z-index: 20; transform: translate(-50%, 16px); opacity: 0; pointer-events: none;

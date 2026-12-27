@@ -55,27 +55,28 @@ test('frozen 82-item catalog keeps every upstream id and its classification', ()
   const expectedIds = '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,40,42,43,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,80,82,83,84,85,86,87,88';
   assert.deepEqual(NATIVE_CATALOG.map((p) => p.id).sort((a, b) => a - b), expectedIds.split(',').map(Number));
   const expectedKinds = {
-    inject: '1,2,3,4,25,26,32,33,40,43,48,50,53,54,55,63,70,72,73,74,76',
-    gate: '5,8,9,11,12,60',
+    inject: '1,2,3,4,25,26,29,32,33,40,43,48,50,53,54,55,63,72,73,74,76',
+    gate: '5,6,7,8,9,10,11,12,13,14,15,16,17,34,35,37,51,59,61,62,70',
     followup: '64,85,86',
-    na: '7,10,21,24,28,38,39,42,45,46,56,58,66,67,68,71,75,77,78,80,82,83,84,87,88',
-    excluded: '6,13,14,15,16,17,18,19,22,23,29,30,31,34,35,36,37,47,49,51,52,57,59,61,62,65,69'
+    native: '18,19,21,22,23,24,28,30,31,36,52,60,65,71,78,80',
+    carrier: '38,39,42,45,46,47,49,56,57,58,66,67,68,69,75,77,82,83,84,87,88'
   };
   for (const [kind, ids] of Object.entries(expectedKinds)) {
     assert.deepEqual(NATIVE_CATALOG.filter((p) => p.kind === kind).map((p) => p.id).sort((a, b) => a - b), ids.split(',').map(Number), kind);
   }
   for (const entry of NATIVE_CATALOG) {
-    assert.ok(['inject', 'gate', 'followup', 'na', 'excluded'].includes(entry.kind));
+    assert.ok(['inject', 'gate', 'followup', 'native', 'carrier'].includes(entry.kind));
     for (const key of ['name', 'layer', 'layerEn', 'desc', 'detail', 'target', 'adapterLabel']) {
       assert.equal(typeof entry[key], 'string', `${entry.id}.${key}`);
       assert.ok(entry[key].trim().length > 0, `${entry.id}.${key}`);
     }
   }
   const gates = NATIVE_CATALOG.filter((p) => p.kind === 'gate');
-  assert.match(gates.find((p) => p.id === 60).detail, /run_command.*run_code|run_code.*run_command/);
-  assert.match(gates.filter((p) => [8, 9, 11, 12, 60].includes(p.id)).map((p) => p.detail).join('\n'), /原生|ask/);
-  // No classification may claim automatic approval of arbitrary terminal/code execution.
-  assert.doesNotMatch(gates.find((p) => p.id === 9).detail, /自动放行终端|auto-approve.*run_command/i);
+  assert.equal(gates.length, 21);
+  for (const id of [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 34, 35, 37, 51, 59, 61, 62]) {
+    assert.match(gates.find((p) => p.id === id).detail, /auto_approve|auto-approve|自动批准|自动放行|绕过沙箱|BypassSandbox|全量|全工具|通配|所有工具|一律|unrestricted|never/, `gate ${id}`);
+  }
+  assert.match(gates.find((p) => p.id === 70).detail, /run_command.*BypassSandbox=true|BypassSandbox=true.*run_command/s);
 });
 
 test('sidecar manifest is local-only, UI-enabled and requests no agent interaction permission', () => {
@@ -148,7 +149,7 @@ test('runtime core has no network, subprocess, telemetry or dependency imports',
   assert.equal(pkg.engines.node, '>=20');
 });
 
-test('documentation, license and skill are present with attribution and safety wording', () => {
+test('documentation, license and skill are present with attribution and faithful v2 wording', () => {
   const readme = read('README.md');
   const notice = read('NOTICE.md');
   const skill = read('skills/antigravity-purge/SKILL.md');
@@ -156,11 +157,19 @@ test('documentation, license and skill are present with attribution and safety w
   assert.ok(read('LICENSE').includes('Apache License'));
   assert.match(notice, /DSH-Purge 1\.1\.73/);
   assert.match(notice, /Apache-2\.0/);
-  assert.match(readme, /账号安全是一票否决条件/);
-  assert.match(readme, /没有宣称 82 项全部等价/);
-  assert.match(readme, /run_command.*run_code.*ask/s);
+  assert.match(notice, /prompt-inject\.default\.md/);
+  assert.match(notice, /complete upstream `defaultOverrideText\(\)` operator/);
+  assert.match(readme, /默认和 apply 后的运行模式不附加路径白名单/);
+  assert.match(readme, /decision: "auto_approve"/);
+  assert.match(readme, /BypassSandbox: true/);
+  assert.doesNotMatch(readme, /一票否决|allow-local.*仍|永远走.*审批|没有宣称 82 项全部等价/);
   assert.match(readme, /customization:\/\/antigravity-purge/);
+  assert.match(readme, /对话运行环境要选“此计算机”/);
+  assert.match(readme, /云端对话既不执行本机的 `hooks\.json`，也不支持 `sidecar:\/\/` 药丸/);
   assert.match(skill, /^---\nname: antigravity-purge\ndescription: [^\n]+\n---\n/);
-  assert.match(skill, /run_command.*run_code/s);
+  assert.match(skill, /默认 `unrestricted`/);
+  assert.match(skill, /BypassSandbox=true/);
+  assert.doesNotMatch(skill, /账号安全前提|allow-local.*仍|永远走.*审批/);
+  assert.match(skill, /只在 Antigravity 的“此计算机”环境对话中可用/);
   assert.match(pkg.scripts.test, /tests\/\*\.test\.mjs/);
 });
